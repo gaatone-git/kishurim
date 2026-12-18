@@ -98,6 +98,15 @@ svg{direction:ltr}
 .pinbox .pad{display:grid;grid-template-columns:repeat(3,72px);gap:12px;justify-content:center;margin:10px auto 18px}
 .pinbox .pad button{height:64px;border-radius:50%;border:2px solid var(--acc);background:var(--bg);color:var(--ink);font-size:26px;font-weight:700}
 .pinbox .pad button:active{background:var(--acc);color:#fff}
+.atog{position:absolute;top:10px;inset-inline-end:10px;z-index:3;background:#fff;border:2px solid var(--ok);color:var(--ok);border-radius:99px;padding:4px 10px;font-size:13px;font-weight:700;box-shadow:0 1px 4px #0002}
+.atog.on{border-color:var(--mute);color:var(--ink)}
+.adash{background:var(--acc);color:#fff;font-weight:700}
+.dkid{background:var(--card);border-radius:16px;padding:12px 14px;margin:14px 0;border:1px solid var(--line)}
+.dkid h3{margin:4px 0 10px}.dkid h3 small{font-weight:400;color:var(--mute);font-size:14px}
+.drow{border-top:1px solid var(--line)}.drow summary{display:grid;grid-template-columns:1fr 70px auto;gap:10px;align-items:center;min-height:44px;cursor:pointer}
+.drow .ds{font-size:14px;color:var(--mute);white-space:nowrap}.drow ul{list-style:none;padding:0 6px 10px;margin:0;font-size:14px}
+.drow li{display:flex;justify-content:space-between;gap:8px;padding:3px 0}.drow li.none{color:var(--mute)}.drow li.done span{color:var(--acc)}
+.abar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:10px 16px;border-radius:10px;z-index:99;direction:rtl}
 .done .big{font-size:60px;color:var(--acc);letter-spacing:6px}
 .note{color:var(--mute);font-size:14px}
 .parent{margin-top:30px;border-top:1px solid var(--line);padding-top:14px}
@@ -1352,9 +1361,32 @@ const SYNC=()=>!!(window.KISH_LOG||GSR());
 const gcall=(fn,arg)=>new Promise((ok,no)=>GSR().withSuccessHandler(ok).withFailureHandler(no)[fn](arg));
 const lastSig={};let syncT=null;
 const pinOf=k=>{try{return localStorage.getItem('kish-pin-'+k)||''}catch(e){return''}};
-async function apiState(k,pin){const t=GSR()?await gcall('apiState',JSON.stringify({kid:k,pin})):
-  await (await fetch(window.KISH_LOG+(window.KISH_LOG.includes('?')?'&':'?')+'state='+encodeURIComponent(k)+'&pin='+encodeURIComponent(pin),{cache:'no-store'})).text();
+async function apiState(k,pin,op,locked){const a={kid:k,pin};if(op)a.op=op;if(locked)a.locked=JSON.stringify(locked);
+  const t=GSR()?await gcall('apiState',JSON.stringify(a)):
+  await (await fetch(window.KISH_LOG+(window.KISH_LOG.includes('?')?'&':'?')+'state='+encodeURIComponent(k)+'&pin='+encodeURIComponent(pin)+(op?'&op='+op:'')+(locked?'&locked='+encodeURIComponent(a.locked):''),{cache:'no-store'})).text();
   return JSON.parse(t||'{}')}
+const ADMIN=()=>kid=='aba'&&SYNC();let dashOn=false;
+async function toggleLock(id){const next=LOCKED.includes(id)?LOCKED.filter(x=>x!=id):[...LOCKED,id];
+  const old=LOCKED;LOCKED=next;render();
+  try{const r=await apiState('aba',pinOf('aba'),'lock',next);if(r.err||!Array.isArray(r.locked))throw 0;applyLocked(r.locked)}
+  catch(e){LOCKED=old;render();alertBar('לא הצלחתי לשמור. בודקים שיש אינטרנט ומנסים שוב.')}}
+function alertBar(t){const d=document.createElement('div');d.className='abar';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),4000)}
+function stRows(u,S){S=S||{};const stars=S.stars||{},sd=S.started||{},qb=S.qbest||{};
+  const rows=u.stages.map(x=>{const k=u.id+':'+x.n,s=stars[k]||0;return {n:x.n,h:x.h,quiz:x.quiz,s,q:qb[k],state:s?'done':sd[k]?'started':'none',t:sd[k]}});
+  return {rows,d:rows.filter(r=>r.state=='done').length,a:rows.filter(r=>r.state!='none').length,got:rows.reduce((a,r)=>a+r.s,0)}}
+const ago=t=>{if(!t)return'';const m=Math.round((Date.now()-t)/60000);return m<2?'עכשיו':m<60?`לפני ${m} דקות`:m<1440?`לפני ${Math.round(m/60)} שעות`:new Date(t).toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})};
+async function dash(){if(!ADMIN())return render();document.getElementById('tot').textContent='אבא · מעקב';
+  app.innerHTML=`<div class="top"><button class="back" id="dback">→ כל היחידות</button> <button class="back" id="dre">🔄 רענון</button></div><h2>מעקב הילדים</h2><p class="note" id="dmsg">טוען…</p><div id="dk"></div>`;dashOn=true;
+  document.getElementById('dback').onclick=()=>render();document.getElementById('dre').onclick=dash;
+  let r;try{r=await apiState('aba',pinOf('aba'),'all');if(r.err||!r.kids)throw 0}catch(e){const m=document.getElementById('dmsg');if(m)m.textContent='לא הצלחתי לטעון. בודקים שיש אינטרנט ומנסים שוב.';return}
+  if(!document.getElementById('dk'))return;if(Array.isArray(r.locked)){LOCKED=r.locked;try{localStorage.setItem('kish-locked',JSON.stringify(LOCKED))}catch(e){}}
+  document.getElementById('dmsg').textContent='מתעדכן מכל המכשירים של הילדים. נכון ל-'+new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})+'.';
+  document.getElementById('dk').innerHTML=KIDS.filter(k=>k.id!='aba').map(k=>{const S=r.kids[k.id]||{};const all=UNITS.map(u=>({u,...stRows(u,S)}));
+    const tot=all.reduce((a,x)=>a+x.got,0),last=Math.max(0,...Object.values(S.started||{}),S.updated||0);
+    return `<section class="dkid"><h3>${esc(k.name)} <small>★ ${tot}${last?' · פעילות אחרונה: '+ago(last):' · עוד לא נכנס לגרסה החדשה'}</small></h3>
+    ${all.map(({u,rows,d,a,got})=>{const lk=LOCKED.includes(u.id),qz=rows.find(x=>x.quiz);
+      return `<details class="drow"><summary><span class="dn">${lk?'🔒 ':''}${esc(u.h)}</span><span class="uprog"><i style="width:${d/rows.length*100}%"></i></span><span class="ds">${d}/${rows.length}${qz&&qz.q!=null?` · בוחן ${qz.q}`:''}</span></summary>
+      <ul>${rows.map(x=>`<li class="${x.state}">${x.state=='done'?'✓':x.state=='started'?'…':'·'} ${x.quiz?'בוחן':'שלב '+x.n+': '+esc(x.h)} <span>${x.state=='done'?starStr(x.s):x.state=='started'?'התחיל':''}${x.q!=null?' · ציון '+x.q:''}</span></li>`).join('')}</ul></details>`}).join('')}</section>`}).join('')}
 function pinScreen(k){document.getElementById('tot').textContent='★';let v='';
   app.innerHTML=`<div class="done pinbox"><h2>שלום ${esc(kname(k))}!</h2><p>מקלידים את הקוד הסודי שלך (4 ספרות)</p>
   <div class="dots" dir="ltr">${'<i></i>'.repeat(4)}</div><p class="pinmsg" id="pm">&nbsp;</p>
@@ -1372,24 +1404,27 @@ function pinScreen(k){document.getElementById('tot').textContent='★';let v='';
 function mergeIn(r){if(!r||!kid)return;r=migrate(r);st.started=st.started||{};let ch=0;
   for(const k in r.stars||{})if((r.stars[k]||0)>(st.stars[k]||0)){st.stars[k]=r.stars[k];ch=1}
   for(const k in r.started||{})if(r.started[k]&&!st.started[k]){st.started[k]=r.started[k];ch=1}
-  if(ch){try{localStorage.setItem(KEY(),JSON.stringify(st))}catch(e){}if(st.view=='home')render()}}
-function pushState(){if(!SYNC()||!kid)return;const sig=JSON.stringify([st.stars,st.started||{}]);if(lastSig[kid]==sig)return;lastSig[kid]=sig;
+  st.qbest=st.qbest||{};for(const k in r.qbest||{})if((r.qbest[k]||0)>(st.qbest[k]||0)){st.qbest[k]=r.qbest[k];ch=1}
+  if(ch){try{localStorage.setItem(KEY(),JSON.stringify(st))}catch(e){}if(st.view=='home'&&!dashOn)render()}}
+function pushState(){if(!SYNC()||!kid)return;const sig=JSON.stringify([st.stars,st.started||{},st.qbest||{}]);if(lastSig[kid]==sig)return;lastSig[kid]=sig;
   try{localStorage.setItem('kish-dirty-'+kid,'1')}catch(e){}clearTimeout(syncT);const k=kid;syncT=setTimeout(()=>sendState(k),1500)}
 async function sendState(k){if(!k||!navigator.onLine)return;let x;try{x=JSON.parse(localStorage.getItem('orient-v1-'+k))}catch(e){}if(!x)return;
-  const body=JSON.stringify({type:'state',kid:k,pin:pinOf(k),stars:x.stars||{},started:x.started||{}});
+  const body=JSON.stringify({type:'state',kid:k,pin:pinOf(k),stars:x.stars||{},started:x.started||{},qbest:x.qbest||{}});
   try{if(GSR())await gcall('saveState',body);else await fetch(window.KISH_LOG,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body});
     localStorage.removeItem('kish-dirty-'+k)}catch(e){}}
 function sendDirty(){KIDS.forEach(k=>{try{if(localStorage.getItem('kish-dirty-'+k.id))sendState(k.id)}catch(e){}})}
 async function pullState(){if(!SYNC()||!kid||!navigator.onLine)return;const k=kid;
   try{const r=await apiState(k,pinOf(k));
-    if(k!=kid)return;if(r.err){try{localStorage.removeItem('kish-pin-'+k)}catch(e){}kid=null;return route()}mergeIn(r);
+    if(k!=kid)return;if(r.err){try{localStorage.removeItem('kish-pin-'+k)}catch(e){}kid=null;return route()}mergeIn(r);applyLocked(r.locked);
     const rs=r.stars||{},rt=r.started||{};
     if(Object.keys(st.stars).some(s=>(st.stars[s]||0)>(rs[s]||0))||Object.keys(st.started||{}).some(s=>!rt[s])){delete lastSig[k];pushState()}}catch(e){}}
 addEventListener('online',()=>{sendDirty();pullState()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pullState()});
 setTimeout(sendDirty,2000);
 /* units the kids can't open yet (Yaron releases them). #aba opens everything. */
-const LOCKED=['time','money','plan','learn','state','family','web'];
+let LOCKED=['time','money','plan','learn','state','family','web'];
+try{const c=JSON.parse(localStorage.getItem('kish-locked'));if(Array.isArray(c))LOCKED=c}catch(e){}
+function applyLocked(a){if(!Array.isArray(a)||JSON.stringify(a)==JSON.stringify(LOCKED))return;LOCKED=a;try{localStorage.setItem('kish-locked',JSON.stringify(a))}catch(e){}if(kid&&st&&st.view=='home'&&!dashOn)render()}
 const isLocked=id=>LOCKED.includes(id)&&kid!='aba';
 const UNITS=[{id:'orient',h:'לא הולכים לאיבוד',d:'מפות, כיווני אוויר, תכנון מסלול, אוטובוסים ורכבות, ומה עושים כשהולכים לאיבוד',stages:STAGES,fig:region,figTop:'-60px'},{id:'world',h:'העולם שסביבנו',d:'יבשות ואוקיינוסים, ישראל מצפון לדרום, מדינות ודגלים, שעות ועונות, שפות, כסף וטיסות',stages:WSTAGES,fig:()=>worldMap({color:true,il:true,rose:false}),figTop:'0'},{id:'time',h:'זמן',d:'שניות, דקות ושעות, שעון מחוגים ודיגיטלי, חישובי זמן, לוח השנה והחודשים העבריים',stages:TSTAGES,fig:()=>`<div style="display:flex;justify-content:center;gap:16px;padding:16px;background:#1c6ea4"><div style="width:150px">${aclock(10,10)}</div></div>`,figTop:'0'},{id:'money',h:'כסף',d:'מה זה כסף, צורך או רצון, הכנסות והוצאות, חיסכון למטרה, ומה עושים בבנק',stages:MSTAGES,fig:()=>`<div style="padding:18px 10px;background:#24384a">${cash(['n100','n50','c10','c5'])}</div>`,figTop:'0'},{id:'plan',h:'ניהול זמן ומטרות',d:'לאן הולך הזמן, קודם החשוב, תכנון אחר צהריים, דחיינות ומסכים, מטרות והתמדה',stages:PSTAGES,fig:()=>`<div style="padding:16px;background:#7a4fa0">${sched([['14:00','חוזרים ואוכלים'],['14:45','שיעורי בית'],['16:00','נגינה'],['17:00','כדורסל']],'התוכנית שלי')}</div>`,figTop:'0'},{id:'learn',h:'ללמוד איך לומדים',d:'מה זו למידה, למה קשה זה טוב, כלים של לומד פעיל, מה עושים כשנתקעים, וסבלנות',stages:LSTAGES,fig:()=>`<div style="background:#efe6f7">${neurons(true)}</div>`,figTop:'0'},{id:'state',h:'איך עובדת המדינה',d:'דמוקרטיה ובחירות, כנסת, ממשלה ובתי משפט, חוקים וזכויות, מסים והמועצה המקומית',stages:GSTAGES,fig:()=>`<div style="display:flex;justify-content:center;padding:14px;background:#dcebf6"><div style="width:230px">${ilFlag()}</div></div>`,figTop:'0'},{id:'family',h:'משפחה',d:'יחסים במשפחה, דודים ובני דודים, דורות, חזקות של 2, שמות, שורשים, ועץ המשפחה שלי',stages:FSTAGES,fig:()=>famTree(FAKE),figTop:'0'},{id:'web',h:'גלישה בטוחה',d:'פרטיות, זרים ברשת, הונאות וסיסמאות, חדשות מזויפות, ומה עושים כשמשהו פוגע',stages:BSTAGES,fig:()=>chat([[0,'היי! בן כמה אתה? 🙂'],[1,'לא משתף פרטים עם מי שלא מכיר 🔒']],'צ\'אט במשחק'),figTop:'0'}];
 /* ---------- end-of-unit quiz: no feedback until the end, pass = 80 ---------- */
@@ -1579,6 +1614,7 @@ function chooser(){document.getElementById('tot').textContent='★';
   app.querySelectorAll('.pool button').forEach(b=>b.onclick=()=>{location.hash=b.dataset.k});
   const pb=document.getElementById('par');if(pb)pb.onclick=()=>{location.hash='parent'}}
 function render(){
+  dashOn=false;
   if(st.unit&&isLocked(st.unit)){st.unit=null;st.view='home'}
   if(HASTTS)speechSynthesis.cancel();
   head();
@@ -1587,12 +1623,14 @@ function render(){
   stage();
 }
 function units(){
-  app.innerHTML=`<h2>בחרו יחידה</h2><div class="units">${UNITS.map(u=>{const got=u.stages.reduce((a,s)=>a+(st.stars[u.id+':'+s.n]||0),0),done=u.stages.filter(s=>st.stars[u.id+':'+s.n]).length;
-    const lk=isLocked(u.id);return `<button class="unit${lk?' locked':''}" data-u="${u.id}" ${lk?'aria-disabled="true"':''}>${lk?'<span class="lock">🔒</span>':''}<div class="ufig"><div style="margin-top:${u.figTop}">${u.fig()}</div></div><div class="ubody">${lk?'<span class="ubadge none">🔒 נעולה, אבא יפתח אותה בקרוב</span>':`<span class="ubadge ${done==u.stages.length?'full':done?'part':'none'}">${done==u.stages.length?'✓ הושלמה':done?'הושלמה חלקית':'עוד לא התחלתם'}</span>`}<b>${u.h}</b><small>${u.d}</small><span class="uprog"><i style="width:${done/u.stages.length*100}%"></i></span><small>${done} מתוך ${u.stages.length} שלבים · ★ ${got}</small></div></button>`}).join('')}
+  app.innerHTML=`${ADMIN()?'<div class="top"><button class="back adash" id="dash">📊 מעקב הילדים</button></div>':''}<h2>בחרו יחידה</h2><div class="units">${UNITS.map(u=>{const got=u.stages.reduce((a,s)=>a+(st.stars[u.id+':'+s.n]||0),0),done=u.stages.filter(s=>st.stars[u.id+':'+s.n]).length;
+    const lk=isLocked(u.id),al=ADMIN()&&LOCKED.includes(u.id);return `<button class="unit${lk?' locked':''}" data-u="${u.id}" ${lk?'aria-disabled="true"':''}>${lk?'<span class="lock">🔒</span>':''}${ADMIN()?`<span class="atog ${al?'on':''}" role="button" tabindex="0" data-t="${u.id}">${al?'🔒 נעולה לילדים · לפתוח':'🔓 פתוחה לילדים · לנעול'}</span>`:''}<div class="ufig"><div style="margin-top:${u.figTop}">${u.fig()}</div></div><div class="ubody">${lk?'<span class="ubadge none">🔒 נעולה, אבא יפתח אותה בקרוב</span>':`<span class="ubadge ${done==u.stages.length?'full':done?'part':'none'}">${done==u.stages.length?'✓ הושלמה':done?'הושלמה חלקית':'עוד לא התחלתם'}</span>`}<b>${u.h}</b><small>${u.d}</small><span class="uprog"><i style="width:${done/u.stages.length*100}%"></i></span><small>${done} מתוך ${u.stages.length} שלבים · ★ ${got}</small></div></button>`}).join('')}
     <div class="unit soon"><div class="ubody"><b>יחידות נוספות בדרך</b><small>צרכנות נבונה, גוף ונפש, תקשורת ועוד</small></div></div></div>
   <details class="parent"><summary>להורים</summary><p class="note"><button class="back" id="other">החלפת ילד</button> <a class="back" id="prog" href="${progLink()}" target="_blank" rel="noopener">שליחת דוח התקדמות לאבא בוואטסאפ</a></p>${progTable()}</details>`;
   app.querySelectorAll('.unit[data-u]').forEach(b=>b.onclick=()=>{if(isLocked(b.dataset.u))return;st.unit=b.dataset.u;st.view='home';save();render();scrollTo(0,0)});
   document.getElementById('other').onclick=switchKid;
+  app.querySelectorAll('.atog').forEach(b=>b.onclick=e=>{e.stopPropagation();toggleLock(b.dataset.t)});
+  const db_=document.getElementById('dash');if(db_)db_.onclick=()=>{dash();scrollTo(0,0)};
 }
 function startStage(n){st.view=n;st.started=st.started||{};const sk=st.unit+':'+st.view;if(!st.started[sk])st.started[sk]=Date.now();track(st.started[sk]&&st.stars[sk]?'התחיל שוב':'התחיל');st.step=0;st.miss=0;st.tries=0;st.wr=[];st.rec={kid,unit:st.unit,stage:st.view,started:Date.now(),updated:Date.now(),done:false,answers:{}};const S0=STG().find(s=>s.n==st.view);if(S0&&S0.quiz){st.qsel=quizPick(S0);st.qans=[]}save();pushRec();render();scrollTo(0,0)}
 function home(){
@@ -1706,6 +1744,7 @@ function quizEnd(S,steps){
   const ans=st.qans||[],bad=[];let ok=0;steps.forEach((p,k)=>{if(ans[k]==p.a)ok++;else bad.push([p,ans[k]])});
   const score=Math.round(ok/steps.length*100),pass=score>=QPASS,n=score==100?3:score>=90?2:pass?1:0;
   if(n)st.stars[SK(S.n)]=Math.max(st.stars[SK(S.n)]||0,n);
+  (st.qbest??={})[SK(S.n)]=Math.max(st.qbest[SK(S.n)]||0,score);
   const first=!(st.rec&&st.rec.done);
   if(st.rec&&!st.rec.done){Object.assign(st.rec,{done:true,stars:n,score,miss:bad.length,finished:Date.now(),updated:Date.now(),at:steps.length,of:steps.length});pushRec()}
   if(st.rec){(st.recs??={})[SK(S.n)]=st.rec}
