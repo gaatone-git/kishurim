@@ -89,6 +89,15 @@ svg{direction:ltr}
 .check{display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0;min-height:44px}
 .check input{width:24px;height:24px;accent-color:var(--ok)}
 .done{text-align:center;padding:30px 10px}
+.pinbox .dots{display:flex;gap:16px;justify-content:center;margin:18px 0 6px}
+.pinbox .dots i{width:20px;height:20px;border-radius:50%;border:2px solid var(--acc);display:block}
+.pinbox .dots i.on{background:var(--acc)}
+.pinbox .dots.shake{animation:shk .4s}
+@keyframes shk{25%{transform:translateX(-8px)}50%{transform:translateX(8px)}75%{transform:translateX(-5px)}}
+.pinbox .pinmsg{min-height:1.4em;color:var(--ink);font-weight:700}
+.pinbox .pad{display:grid;grid-template-columns:repeat(3,72px);gap:12px;justify-content:center;margin:10px auto 18px}
+.pinbox .pad button{height:64px;border-radius:50%;border:2px solid var(--acc);background:var(--bg);color:var(--ink);font-size:26px;font-weight:700}
+.pinbox .pad button:active{background:var(--acc);color:#fff}
 .done .big{font-size:60px;color:var(--acc);letter-spacing:6px}
 .note{color:var(--mute);font-size:14px}
 .parent{margin-top:30px;border-top:1px solid var(--line);padding-top:14px}
@@ -1337,6 +1346,48 @@ async function flushQ(){if(qBusy||!window.KISH_LOG||!navigator.onLine)return;qBu
     await fetch(window.KISH_LOG,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:q[0]});
     const q2=JSON.parse(localStorage.getItem('kish-q')||'[]');q2.shift();localStorage.setItem('kish-q',JSON.stringify(q2))}}catch(e){}qBusy=false}
 addEventListener('online',flushQ);setTimeout(flushQ,1500);
+/* ---------- progress sync between devices (PWA / Apps Script hosts; no-op in Claude) ---------- */
+const GSR=()=>window.google&&google.script&&google.script.run;
+const SYNC=()=>!!(window.KISH_LOG||GSR());
+const gcall=(fn,arg)=>new Promise((ok,no)=>GSR().withSuccessHandler(ok).withFailureHandler(no)[fn](arg));
+const lastSig={};let syncT=null;
+const pinOf=k=>{try{return localStorage.getItem('kish-pin-'+k)||''}catch(e){return''}};
+async function apiState(k,pin){const t=GSR()?await gcall('apiState',JSON.stringify({kid:k,pin})):
+  await (await fetch(window.KISH_LOG+(window.KISH_LOG.includes('?')?'&':'?')+'state='+encodeURIComponent(k)+'&pin='+encodeURIComponent(pin),{cache:'no-store'})).text();
+  return JSON.parse(t||'{}')}
+function pinScreen(k){document.getElementById('tot').textContent='★';let v='';
+  app.innerHTML=`<div class="done pinbox"><h2>שלום ${esc(kname(k))}!</h2><p>מקלידים את הקוד הסודי שלך (4 ספרות)</p>
+  <div class="dots" dir="ltr">${'<i></i>'.repeat(4)}</div><p class="pinmsg" id="pm">&nbsp;</p>
+  <div class="pad" dir="ltr">${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(d=>d===''?'<span></span>':`<button data-d="${d}">${d}</button>`).join('')}</div>
+  <p><button class="back" id="pback">→ לא אני, חזרה</button></p></div>`;
+  const dots=[...app.querySelectorAll('.dots i')],pm=document.getElementById('pm');
+  const show=()=>dots.forEach((d,i)=>d.classList.toggle('on',i<v.length));
+  async function go(){if(!navigator.onLine){pm.textContent='צריך חיבור לאינטרנט בכניסה הראשונה';v='';show();return}
+    pm.textContent='בודקים…';try{const r=await apiState(k,v);
+      if(r.err){pm.textContent='קוד לא נכון, נסו שוב';app.querySelector('.dots').classList.add('shake');setTimeout(()=>app.querySelector('.dots')?.classList.remove('shake'),500);v='';show();return}
+      try{localStorage.setItem('kish-pin-'+k,v);localStorage.setItem('kish-kid',k)}catch(e){}kid=null;route()}
+    catch(e){pm.textContent='אין חיבור לשרת, נסו שוב עוד מעט';v='';show()}}
+  app.querySelectorAll('.pad button').forEach(b=>b.onclick=()=>{const d=b.dataset.d;if(d=='⌫')v=v.slice(0,-1);else if(v.length<4)v+=d;show();if(v.length==4)go()});
+  document.getElementById('pback').onclick=switchKid}
+function mergeIn(r){if(!r||!kid)return;r=migrate(r);st.started=st.started||{};let ch=0;
+  for(const k in r.stars||{})if((r.stars[k]||0)>(st.stars[k]||0)){st.stars[k]=r.stars[k];ch=1}
+  for(const k in r.started||{})if(r.started[k]&&!st.started[k]){st.started[k]=r.started[k];ch=1}
+  if(ch){try{localStorage.setItem(KEY(),JSON.stringify(st))}catch(e){}if(st.view=='home')render()}}
+function pushState(){if(!SYNC()||!kid)return;const sig=JSON.stringify([st.stars,st.started||{}]);if(lastSig[kid]==sig)return;lastSig[kid]=sig;
+  try{localStorage.setItem('kish-dirty-'+kid,'1')}catch(e){}clearTimeout(syncT);const k=kid;syncT=setTimeout(()=>sendState(k),1500)}
+async function sendState(k){if(!k||!navigator.onLine)return;let x;try{x=JSON.parse(localStorage.getItem('orient-v1-'+k))}catch(e){}if(!x)return;
+  const body=JSON.stringify({type:'state',kid:k,pin:pinOf(k),stars:x.stars||{},started:x.started||{}});
+  try{if(GSR())await gcall('saveState',body);else await fetch(window.KISH_LOG,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body});
+    localStorage.removeItem('kish-dirty-'+k)}catch(e){}}
+function sendDirty(){KIDS.forEach(k=>{try{if(localStorage.getItem('kish-dirty-'+k.id))sendState(k.id)}catch(e){}})}
+async function pullState(){if(!SYNC()||!kid||!navigator.onLine)return;const k=kid;
+  try{const r=await apiState(k,pinOf(k));
+    if(k!=kid)return;if(r.err){try{localStorage.removeItem('kish-pin-'+k)}catch(e){}kid=null;return route()}mergeIn(r);
+    const rs=r.stars||{},rt=r.started||{};
+    if(Object.keys(st.stars).some(s=>(st.stars[s]||0)>(rs[s]||0))||Object.keys(st.started||{}).some(s=>!rt[s])){delete lastSig[k];pushState()}}catch(e){}}
+addEventListener('online',()=>{sendDirty();pullState()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pullState()});
+setTimeout(sendDirty,2000);
 /* units the kids can't open yet (Yaron releases them). #aba opens everything. */
 const LOCKED=['time','money','plan','learn','state','family','web'];
 const isLocked=id=>LOCKED.includes(id)&&kid!='aba';
@@ -1473,18 +1524,19 @@ const KEY=()=>'orient-v1-'+kid;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 function fresh(){return {stars:{},unit:null,view:'home',step:0,miss:0,tries:0,wr:[],field:{},rec:null}}
 function load(d){if(d&&d.kid&&d.st&&location.hash.slice(1)==d.kid){kid=d.kid;st=migrate(d.st);render();return pullRemote()}route()}
-function switchKid(){try{localStorage.removeItem('kish-kid')}catch(e){}location.hash=''}
+function switchKid(){try{if(kid&&SYNC()){sendState(kid);localStorage.removeItem('kish-pin-'+kid)}localStorage.removeItem('kish-kid')}catch(e){}kid=null;if(location.hash)location.hash='';else route()}
 function route(){
   let hs=decodeURIComponent(location.hash.slice(1));
   if(window.KISH_LOG){try{if(KIDS.some(k=>k.id==hs))localStorage.setItem('kish-kid',hs);else if(!hs){const sk=localStorage.getItem('kish-kid');if(sk&&KIDS.some(k=>k.id==sk)){history.replaceState(null,'','#'+sk);hs=sk}}}catch(e){}}
   if(hs=='parent'&&window.claude?.use){kid=null;return parent()}
   if(unsubP){try{unsubP()}catch(e){}unsubP=null}
   if(!KIDS.some(k=>k.id==hs)){kid=null;return chooser()}
+  if(SYNC()&&!pinOf(hs)){kid=null;return pinScreen(hs)}
   if(kid!=hs){kid=hs;st=fresh();try{const x=JSON.parse(localStorage.getItem(KEY()));if(x)Object.assign(st,migrate(x))}catch(e){}}
-  render();pullRemote();
+  render();pullRemote();pullState();
 }
 addEventListener('hashchange',route);
-function save(){if(!kid)return;try{localStorage.setItem(KEY(),JSON.stringify(st))}catch(e){}
+function save(){if(!kid)return;try{localStorage.setItem(KEY(),JSON.stringify(st))}catch(e){}pushState();
   push('progress/'+kid,{kid,stars:st.stars,field:st.field,updated:Date.now()})}
 function pushRec(){if(kid&&st.rec)push('results/'+kid+'_'+(st.rec.unit||'orient')+'_s'+st.rec.stage,st.rec)}
 window.claude?.hot?.snapshot?.(()=>({kid,st}));
