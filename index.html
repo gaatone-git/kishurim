@@ -1368,7 +1368,7 @@ async function apiState(k,pin,op,locked){const a={kid:k,pin};if(op)a.op=op;if(lo
 const ADMIN=()=>kid=='aba'&&SYNC();let dashOn=false;
 async function toggleLock(id){const next=LOCKED.includes(id)?LOCKED.filter(x=>x!=id):[...LOCKED,id];
   const old=LOCKED;LOCKED=next;render();
-  try{const r=await apiState('aba',pinOf('aba'),'lock',next);if(r.err||!Array.isArray(r.locked))throw 0;applyLocked(r.locked)}
+  try{const r=await apiState('aba',pinOf('aba'),'lock',{locked:next,known:UNITS.map(u=>u.id)});if(r.err||!r.locked)throw 0;applyLocked(r.locked)}
   catch(e){LOCKED=old;render();alertBar('לא הצלחתי לשמור. בודקים שיש אינטרנט ומנסים שוב.')}}
 function alertBar(t){const d=document.createElement('div');d.className='abar';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),4000)}
 function stRows(u,S){S=S||{};const stars=S.stars||{},sd=S.started||{},qb=S.qbest||{};
@@ -1379,7 +1379,7 @@ async function dash(){if(!ADMIN())return render();document.getElementById('tot')
   app.innerHTML=`<div class="top"><button class="back" id="dback">→ כל היחידות</button> <button class="back" id="dre">🔄 רענון</button></div><h2>מעקב הילדים</h2><p class="note" id="dmsg">טוען…</p><div id="dk"></div>`;dashOn=true;
   document.getElementById('dback').onclick=()=>render();document.getElementById('dre').onclick=dash;
   let r;try{r=await apiState('aba',pinOf('aba'),'all');if(r.err||!r.kids)throw 0}catch(e){const m=document.getElementById('dmsg');if(m)m.textContent='לא הצלחתי לטעון. בודקים שיש אינטרנט ומנסים שוב.';return}
-  if(!document.getElementById('dk'))return;if(Array.isArray(r.locked)){LOCKED=r.locked;try{localStorage.setItem('kish-locked',JSON.stringify(LOCKED))}catch(e){}}
+  if(!document.getElementById('dk'))return;applyLocked(r.locked,1);
   document.getElementById('dmsg').textContent='מתעדכן מכל המכשירים של הילדים. נכון ל-'+new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})+'.';
   document.getElementById('dk').innerHTML=KIDS.filter(k=>k.id!='aba').map(k=>{const S=r.kids[k.id]||{};const all=UNITS.map(u=>({u,...stRows(u,S)}));
     const tot=all.reduce((a,x)=>a+x.got,0),last=Math.max(0,...Object.values(S.started||{}),S.updated||0);
@@ -1422,9 +1422,11 @@ addEventListener('online',()=>{sendDirty();pullState()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pullState()});
 setTimeout(sendDirty,2000);
 /* units the kids can't open yet (Yaron releases them). #aba opens everything. */
-let LOCKED=['time','money','plan','learn','state','family','web'];
-try{const c=JSON.parse(localStorage.getItem('kish-locked'));if(Array.isArray(c))LOCKED=c}catch(e){}
-function applyLocked(a){if(!Array.isArray(a)||JSON.stringify(a)==JSON.stringify(LOCKED))return;LOCKED=a;try{localStorage.setItem('kish-locked',JSON.stringify(a))}catch(e){}if(kid&&st&&st.view=='home'&&!dashOn)render()}
+const LOCK0=['time','money','plan','learn','state','family','web'];// built-in default; dad's choices from the server override it
+let LOCKED=LOCK0.slice();
+/* server value {locked,known}: a unit dad hasn't seen yet (not in known) keeps its built-in default */
+const lockFrom=v=>v&&Array.isArray(v.locked)?UNITS.map(u=>u.id).filter(id=>v.locked.includes(id)||(!(v.known||[]).includes(id)&&LOCK0.includes(id))):null;
+function applyLocked(v,quiet){const a=lockFrom(v);if(!a)return;try{localStorage.setItem('kish-locked',JSON.stringify(v))}catch(e){}if(JSON.stringify(a)==JSON.stringify(LOCKED))return;LOCKED=a;if(!quiet&&kid&&st&&st.view=='home'&&!dashOn)render()}
 const isLocked=id=>LOCKED.includes(id)&&kid!='aba';
 const UNITS=[{id:'orient',h:'לא הולכים לאיבוד',d:'מפות, כיווני אוויר, תכנון מסלול, אוטובוסים ורכבות, ומה עושים כשהולכים לאיבוד',stages:STAGES,fig:region,figTop:'-60px'},{id:'world',h:'העולם שסביבנו',d:'יבשות ואוקיינוסים, ישראל מצפון לדרום, מדינות ודגלים, שעות ועונות, שפות, כסף וטיסות',stages:WSTAGES,fig:()=>worldMap({color:true,il:true,rose:false}),figTop:'0'},{id:'time',h:'זמן',d:'שניות, דקות ושעות, שעון מחוגים ודיגיטלי, חישובי זמן, לוח השנה והחודשים העבריים',stages:TSTAGES,fig:()=>`<div style="display:flex;justify-content:center;gap:16px;padding:16px;background:#1c6ea4"><div style="width:150px">${aclock(10,10)}</div></div>`,figTop:'0'},{id:'money',h:'כסף',d:'מה זה כסף, צורך או רצון, הכנסות והוצאות, חיסכון למטרה, ומה עושים בבנק',stages:MSTAGES,fig:()=>`<div style="padding:18px 10px;background:#24384a">${cash(['n100','n50','c10','c5'])}</div>`,figTop:'0'},{id:'plan',h:'ניהול זמן ומטרות',d:'לאן הולך הזמן, קודם החשוב, תכנון אחר צהריים, דחיינות ומסכים, מטרות והתמדה',stages:PSTAGES,fig:()=>`<div style="padding:16px;background:#7a4fa0">${sched([['14:00','חוזרים ואוכלים'],['14:45','שיעורי בית'],['16:00','נגינה'],['17:00','כדורסל']],'התוכנית שלי')}</div>`,figTop:'0'},{id:'learn',h:'ללמוד איך לומדים',d:'מה זו למידה, למה קשה זה טוב, כלים של לומד פעיל, מה עושים כשנתקעים, וסבלנות',stages:LSTAGES,fig:()=>`<div style="background:#efe6f7">${neurons(true)}</div>`,figTop:'0'},{id:'state',h:'איך עובדת המדינה',d:'דמוקרטיה ובחירות, כנסת, ממשלה ובתי משפט, חוקים וזכויות, מסים והמועצה המקומית',stages:GSTAGES,fig:()=>`<div style="display:flex;justify-content:center;padding:14px;background:#dcebf6"><div style="width:230px">${ilFlag()}</div></div>`,figTop:'0'},{id:'family',h:'משפחה',d:'יחסים במשפחה, דודים ובני דודים, דורות, חזקות של 2, שמות, שורשים, ועץ המשפחה שלי',stages:FSTAGES,fig:()=>famTree(FAKE),figTop:'0'},{id:'web',h:'גלישה בטוחה',d:'פרטיות, זרים ברשת, הונאות וסיסמאות, חדשות מזויפות, ומה עושים כשמשהו פוגע',stages:BSTAGES,fig:()=>chat([[0,'היי! בן כמה אתה? 🙂'],[1,'לא משתף פרטים עם מי שלא מכיר 🔒']],'צ\'אט במשחק'),figTop:'0'}];
 /* ---------- end-of-unit quiz: no feedback until the end, pass = 80 ---------- */
@@ -1547,6 +1549,7 @@ function quizStage(id,n){return {n,h:'בוחן',d:'שאלות על כל היחי
 function quizPick(S){const p=S.steps,by={};p.forEach((x,i)=>(by[x.s]??=[]).push(i));const pick=Object.values(by).map(a=>mix(a)[0]);
   const rest=mix(p.map((_,i)=>i).filter(i=>!pick.includes(i)));while(pick.length<Math.min(QN,p.length))pick.push(rest.shift());return pick.sort((a,b)=>p[a].s-p[b].s||a-b)}
 UNITS.forEach(u=>{if(QZ[u.id]&&!u.stages.some(s=>s.quiz))u.stages.push(quizStage(u.id,u.stages.length+1))});
+try{const a=lockFrom(JSON.parse(localStorage.getItem('kish-locked')));if(a)LOCKED=a}catch(e){}
 const U=()=>UNITS.find(u=>u.id==st.unit),STG=()=>U().stages,SK=n=>st.unit+':'+n;
 function migrate(x){if(!x)return x;for(const f of['stars','recs','field'])if(x[f])for(const k of Object.keys(x[f]))if(/^\d+$/.test(k)){x[f]['orient:'+k]??=x[f][k];delete x[f][k]}
   if(x.rec&&!x.rec.unit)x.rec.unit='orient';if(!('unit' in x)&&typeof x.view=='number')x.unit='orient';return x}
