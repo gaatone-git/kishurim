@@ -1477,7 +1477,7 @@ function switchKid(){try{localStorage.removeItem('kish-kid')}catch(e){}location.
 function route(){
   let hs=decodeURIComponent(location.hash.slice(1));
   if(window.KISH_LOG){try{if(KIDS.some(k=>k.id==hs))localStorage.setItem('kish-kid',hs);else if(!hs){const sk=localStorage.getItem('kish-kid');if(sk&&KIDS.some(k=>k.id==sk)){history.replaceState(null,'','#'+sk);hs=sk}}}catch(e){}}
-  if(hs=='parent'){kid=null;return parent()}
+  if(hs=='parent'&&window.claude?.use){kid=null;return parent()}
   if(unsubP){try{unsubP()}catch(e){}unsubP=null}
   if(!KIDS.some(k=>k.id==hs)){kid=null;return chooser()}
   if(kid!=hs){kid=hs;st=fresh();try{const x=JSON.parse(localStorage.getItem(KEY()));if(x)Object.assign(st,migrate(x))}catch(e){}}
@@ -1523,9 +1523,9 @@ new MutationObserver(()=>fixVars(document)).observe(document.documentElement,{ch
 function head(){document.getElementById('tot').textContent=kname(kid)+' · ★ '+total()}
 function chooser(){document.getElementById('tot').textContent='★';
   app.innerHTML=`<div class="done"><h2>מי יוצא למסע?</h2><div class="pool">${KIDS.map(k=>`<button data-k="${k.id}">${k.name}</button>`).join('')}</div>
-  <p><button class="back" id="par">מסך הורה</button></p></div>`;
+  ${window.claude?.use?'<p><button class="back" id="par">מסך הורה</button></p>':''}</div>`;
   app.querySelectorAll('.pool button').forEach(b=>b.onclick=()=>{location.hash=b.dataset.k});
-  document.getElementById('par').onclick=()=>{location.hash='parent'}}
+  const pb=document.getElementById('par');if(pb)pb.onclick=()=>{location.hash='parent'}}
 function render(){
   if(st.unit&&isLocked(st.unit)){st.unit=null;st.view='home'}
   if(HASTTS)speechSynthesis.cancel();
