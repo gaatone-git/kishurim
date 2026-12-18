@@ -1654,10 +1654,11 @@ function quizEnd(S,steps){
   const ans=st.qans||[],bad=[];let ok=0;steps.forEach((p,k)=>{if(ans[k]==p.a)ok++;else bad.push([p,ans[k]])});
   const score=Math.round(ok/steps.length*100),pass=score>=QPASS,n=score==100?3:score>=90?2:pass?1:0;
   if(n)st.stars[SK(S.n)]=Math.max(st.stars[SK(S.n)]||0,n);
+  const first=!(st.rec&&st.rec.done);
   if(st.rec&&!st.rec.done){Object.assign(st.rec,{done:true,stars:n,score,miss:bad.length,finished:Date.now(),updated:Date.now(),at:steps.length,of:steps.length});pushRec()}
   if(st.rec){(st.recs??={})[SK(S.n)]=st.rec}
   const stg=m=>STG().find(x=>x.n==m)||{h:''};
-  track(pass?'עבר בוחן':'לא עבר בוחן',{stars:n,miss:bad.length,details:`ציון ${score}. נכון ${ok} מתוך ${steps.length}`+(bad.length?'\n'+bad.map(([p,k])=>`• ${p.q} | ענה: ${k==null?'-':p.o[k]} | נכון: ${p.o[p.a]}`).join('\n'):'')});
+  if(first)track(pass?'עבר בוחן':'לא עבר בוחן',{stars:n,miss:bad.length,details:`ציון ${score}. נכון ${ok} מתוך ${steps.length}`+(bad.length?'\n'+bad.map(([p,k])=>`• ${p.q} | ענה: ${k==null?'-':p.o[k]} | נכון: ${p.o[p.a]}`).join('\n'):'')});
   st.qsel=null;st.qans=[];save();head();
   const back=[...new Set(bad.map(([p])=>p.s))].sort((a,b)=>a-b);
   app.innerHTML=`<div class="done"><div class="big">${n?starStr(n):'📝'}</div><h2>הציון שלכם: ${score}</h2>
@@ -1673,9 +1674,10 @@ function quizEnd(S,steps){
 function finish(S){
   const n=st.miss<=1?3:st.miss<=4?2:1;
   st.stars[SK(S.n)]=Math.max(st.stars[SK(S.n)]||0,n);
+  const first=!(st.rec&&st.rec.done);
   if(st.rec&&!st.rec.done){Object.assign(st.rec,{done:true,stars:n,miss:st.miss,finished:Date.now(),updated:Date.now(),at:S.steps.length,of:S.steps.length});pushRec()}
   if(st.rec){(st.recs??={})[SK(S.n)]=st.rec}
-  track('סיים',{stars:n,miss:st.miss,details:(()=>{try{return summary(SK(S.n)).split('\n').slice(2).join('\n')}catch(e){return ''}})()});
+  if(first)track('סיים',{stars:n,miss:st.miss,details:(()=>{try{return summary(SK(S.n)).split('\n').slice(2).join('\n')}catch(e){return ''}})()});
   save();head();
   const next=STG().find(s=>s.n==S.n+1);
   app.innerHTML=`<div class="done"><div class="big">${starStr(n)}</div><h2>סיימתם את שלב ${S.n}: ${S.h}!</h2>
@@ -1690,7 +1692,7 @@ function finish(S){
 function summary(key){const r=st.recs?.[key];const[u,n]=key.split(':'),UU=UNITS.find(x=>x.id==u),S=UU?.stages.find(s=>s.n==+n);if(!r||!S)return '';
   const all=Object.keys(r.answers||{}).sort((x,y)=>x-y).map(i=>r.answers[i]),a=all.filter(x=>x.q&&!x.open),op=all.filter(x=>x.open);const ok=a.filter(x=>x.first).length;
   let t=`${kname(kid)} סיים את שלב ${n} ביחידה "${UU.h}": ${S.h} ${r.score!=null?`· ציון ${r.score} (${r.score>=QPASS?'עבר':'לא עבר'}) `:''}${starStr(r.stars||0)}\nנכון בניסיון הראשון: ${ok} מתוך ${a.length}`;
-  const bad=a.filter(x=>!x.first);if(bad.length)t+='\n\nטעויות:\n'+bad.map(x=>`• ${x.q}\n  ענה קודם: ${(x.wrong||[]).join(', ')}`).join('\n');
+  const bad=a.filter(x=>!x.first);if(bad.length)t+='\n\nטעויות:\n'+bad.map(x=>`• ${x.q}\n  ענה קודם: ${[...new Set(x.wrong||[])].join(', ')}`).join('\n');
   if(op.length)t+='\n\nתשובות פתוחות (לבדיקה של אבא):\n'+op.map(x=>'• '+x.open.join(' | ')).join('\n');
   return t}
 function waLink(n){return 'https://wa.me/?text='+encodeURIComponent(summary(n))}
